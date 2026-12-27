@@ -72,7 +72,7 @@ impl Workbench {
                 false
             }
             KILL_BUTTON => {
-                self.kill_terminal(id, window, cx);
+                self.safe_dispose_terminals(vec![id], window, cx);
                 true
             }
             _ => false,
