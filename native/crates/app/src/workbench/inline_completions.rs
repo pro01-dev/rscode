@@ -290,10 +290,11 @@ impl Workbench {
         }
     }
 
-    /// Another model: the session stops.
+    /// Another model: the session stops, and the suggest item goes first, as its range is in the lines of the model before.
     pub(super) fn inline_completions_model_changed(&mut self, cx: &mut Context<Self>) {
         let model_id = self.editors.active().map(|editor| editor.model_id);
         if model_id != self.inline_completions.model_id {
+            self.inline_completions.suggest_item = None;
             self.stop_inline_completions(false, cx);
             self.inline_completions.model_id = model_id;
         }

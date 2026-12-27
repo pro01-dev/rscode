@@ -1535,6 +1535,7 @@ impl Workbench {
         self.update_debug_inline_values(cx);
         self.color_detector_model_changed(cx);
         self.inline_completions_model_changed(cx);
+        self.suggest_model_changed(cx);
         self.language_detection_model_changed(cx);
         self.links_model_changed(cx);
         self.linked_editing_reinitialize(true, cx);
