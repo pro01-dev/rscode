@@ -674,6 +674,19 @@ fn killing_a_busy_panel_terminal_asks_as_confirm_on_kill_says(cx: &mut gpui::Tes
         assert_eq!((dialogs(cx), open(cx)), (vec![], vec![]), "Terminate kills it");
     }
 
+    // terminalActions.ts `killInstance` awaits `safeDisposeTerminal`: the command ends once the dialog is answered.
+    for button in [1, 0] {
+        if open(cx).is_empty() {
+            busy(cx);
+        }
+        let outcome = workbench.update_in(cx, |workbench, window, cx| workbench.execute_command("workbench.action.terminal.kill", Vec::new(), window, cx));
+        let crate::commands::Outcome::Pending(mut pending) = outcome else { panic!("the command waits for the answer") };
+        cx.run_until_parked();
+        assert_eq!(pending.try_recv(), Ok(None), "the dialog is open");
+        answer(button, cx);
+        assert_eq!(pending.try_recv(), Ok(Some(Ok(serde_json::Value::Null))), "button {button}");
+    }
+
     let first = busy(cx);
     add("read line", cx);
     let last = busy(cx);

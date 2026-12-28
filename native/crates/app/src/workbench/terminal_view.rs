@@ -564,16 +564,12 @@ impl Workbench {
         });
         // terminalActions.ts `Kill` uses groupService.activeInstance, even with a terminal editor active.
         self.commands.register("workbench.action.terminal.kill", |workbench, _, window, cx| {
-            if let Some(id) = workbench.terminal_view.group_active_instance_id() {
-                workbench.safe_dispose_terminals(vec![id], window, cx);
-            }
-            Outcome::done()
+            let ids = workbench.terminal_view.group_active_instance_id().into_iter().collect();
+            workbench.safe_dispose_terminals(ids, window, cx)
         });
         self.commands.register("workbench.action.terminal.killViewOrEditor", |workbench, _, window, cx| {
-            if let Some(id) = workbench.terminal_view.active_instance_id() {
-                workbench.safe_dispose_terminals(vec![id], window, cx);
-            }
-            Outcome::done()
+            let ids = workbench.terminal_view.active_instance_id().into_iter().collect();
+            workbench.safe_dispose_terminals(ids, window, cx)
         });
         self.commands.register("workbench.action.terminal.killEditor", |workbench, _, window, cx| {
             if let Some(id) = workbench.terminal_view.active_instance_id() {
@@ -583,8 +579,7 @@ impl Workbench {
         });
         self.commands.register("workbench.action.terminal.killAll", |workbench, _, window, cx| {
             let ids: Vec<u32> = workbench.terminal_view.instances.iter().map(|instance| instance.id).collect();
-            workbench.safe_dispose_terminals(ids, window, cx);
-            Outcome::done()
+            workbench.safe_dispose_terminals(ids, window, cx)
         });
         self.commands.register("workbench.action.terminal.rename", |workbench, _, window, cx| {
             if let Some(id) = workbench.terminal_view.active_instance_id() {
@@ -1331,7 +1326,8 @@ impl Workbench {
 
     /// terminalService.ts `safeDisposeTerminal` for each of `ids`: a panel terminal with child processes asks first with
     /// `terminal.integrated.confirmOnKill` `panel` or `always`, one dialog after the other; the others go at once.
-    pub(super) fn safe_dispose_terminals(&mut self, ids: Vec<u32>, window: &mut Window, cx: &mut Context<Self>) {
+    /// The outcome is pending until every dialog is answered, as the kill commands await it.
+    pub(super) fn safe_dispose_terminals(&mut self, ids: Vec<u32>, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
         let confirm_on_kill = self.setting("terminal.integrated.confirmOnKill");
         let confirms = confirm_on_kill == "panel" || confirm_on_kill == "always";
         let view = &self.terminal_view;
@@ -1341,8 +1337,9 @@ impl Workbench {
             self.kill_terminal(id, window, cx);
         }
         if asking.is_empty() {
-            return;
+            return Outcome::done();
         }
+        let (sender, receiver) = futures::channel::oneshot::channel();
         cx.spawn_in(window, async move |workbench, cx| {
             for id in asking {
                 let Ok(answer) = workbench.update_in(cx, |_, window, cx| show_terminal_close_confirmation(window, cx)) else { return };
@@ -1350,8 +1347,10 @@ impl Workbench {
                     let _ = workbench.update_in(cx, |workbench, window, cx| workbench.kill_terminal(id, window, cx));
                 }
             }
+            let _ = sender.send(Ok(Value::Null));
         })
         .detach();
+        Outcome::Pending(receiver)
     }
 
     /// `killInstance`: the process gets SIGHUP and the instance goes without an exit message.
@@ -2952,7 +2951,7 @@ impl Workbench {
         self.icon(icon, 20., 16., self.foreground_or("icon.foreground")).id((icon, id as usize)).rounded(px(4.)).cursor_pointer().hover(|action| action.bg(hover)).on_click(cx.listener(move |workbench, _: &gpui::ClickEvent, window, cx| {
             cx.stop_propagation();
             if kill {
-                workbench.safe_dispose_terminals(vec![id], window, cx);
+                drop(workbench.safe_dispose_terminals(vec![id], window, cx));
             } else {
                 workbench.terminal_view.set_active(id);
                 workbench.create_terminal(None, true, window, cx);
